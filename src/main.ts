@@ -20,6 +20,8 @@ import type { LevelDef } from './layout';
 import { LEVELS } from './levels';
 import { loadingLabel } from './loading';
 import { mirrorAllowed, RearMirror } from './mirror';
+import { Effects } from './effects';
+import { headlightLevel, motionBlurAmount } from './fxMath';
 import { vehicleOf, type VehicleDef } from './vehicles';
 import { GarageView } from './garageView';
 import { buyCar, driveVehicleId, loadGarage, repairCar, saveGarage, selectCar, SHOP } from './garage';
@@ -179,6 +181,7 @@ applySound(settings);
 const settingsPanel = new SettingsPanel(settings, (s, key) => {
   if (key === 'sound' || key === 'music' || key === 'sfxVol' || key === 'musicVol') applySound(s);
   if (key === 'quality') gfx.setQuality(s.quality);
+  if (key === 'effects') applyEffects(s);
   if (key === 'wheel') applyWheelSide(s.wheel);
   if (key === 'textSize') applyTextSize(s.textSize);
 });
@@ -216,6 +219,15 @@ const laterModels = loadCarModels(LATER_MODELS, undefined, undefined, undefined,
 });
 const player = new PlayerCar();
 const mirror = new RearMirror();
+// Tyre dust, headlight beams and (on High) the post pipeline: Settings > Cinematic effects.
+const effects = new Effects(scene);
+let handbrake = false;
+let blurNow = 0;
+function applyEffects(s: Settings): void {
+  gfx.cinematic = s.effects;
+  effects.setEnabled(s.effects);
+}
+applyEffects(settings);
 /** One interior per vehicle, drawn around its own eye point. */
 const cockpits = new Map<string, Cockpit>();
 function cockpitFor(v: VehicleDef): Cockpit {
@@ -464,6 +476,7 @@ function startLevel(i: number): boolean {
   recorder.step(player.physics); // t = 0 is the spawn pose
   player.model.root.visible = true;
   elapsed = 0;
+  effects.clear();
   parkHold = 0;
   sensorTimer = 0;
   resetSensors();
@@ -952,7 +965,9 @@ function step(dt: number): void {
   elapsed += dt;
   if (settings.timeLimit && elapsed >= def.time) return finish(false, 'Out of time. Try a shorter line to the bay.');
 
-  car.step(dt, input.controlsFor(car.v), level.surfaces);
+  const controls = input.controlsFor(car.v);
+  handbrake = controls.handbrake;
+  car.step(dt, controls, level.surfaces);
   sfx.setEngine(car.v, player.vehicle.maxFwd);
   const nearby = car.reachable(level.surfaces, level.obstacles);
 
@@ -1264,7 +1279,25 @@ function frameBody(now: number): void {
     cockpit.setSteer(player.physics.steer);
   }
 
-  gfx.render(camera);
+  const driving = state === 'playing' || replay !== null;
+  const dusk = level?.def.theme === 'dusk';
+  effects.setSpotLight(settings.effects && gfx.quality === 'high');
+  effects.update({
+    dt: driving ? dt : 0, // paused: the puffs hang in the air
+    car: player.physics,
+    vehicle: player.vehicle,
+    handbrake,
+    driving,
+    light: lightMix.sky,
+    beams: driving ? headlightLevel(lightMix.sky, dusk) : 0,
+    reducedMotion: reducedMotion.matches,
+    viewHeight: canvas.height,
+    fov: camera.fov,
+  });
+  const blurTarget = driving ? motionBlurAmount(player.physics.v, player.vehicle.maxFwd, reducedMotion.matches) : 0;
+  blurNow += (blurTarget - blurNow) * (1 - Math.exp(-dt * 6));
+  gfx.blur = blurNow;
+  gfx.render(camera, dt);
   mirror.visible =
     settings.mirror &&
     mirrorAllowed(gfx.quality) &&

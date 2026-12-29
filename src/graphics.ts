@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { setMaterialDetail } from './materials';
+import { PostFx } from './post';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import {
   HITCH_MS,
@@ -22,17 +23,20 @@ interface Preset {
   decorShadows: boolean;
   /** HDR environment map for ambient light and reflections; Low keeps the cheap hemisphere light. */
   envMap: boolean;
+  /** Post-processing (ambient occlusion, speed blur, colour grade) and the headlights' real light. */
+  cinematic: boolean;
 }
 
 // PCFSoftShadowMap was removed from three.js; PCF with a wider radius gives the soft look.
 const PRESETS: Record<Quality, Preset> = {
-  low: { pixelRatio: () => 1, shadowSize: 1024, shadowRadius: 1, decorShadows: false, envMap: false },
+  low: { pixelRatio: () => 1, shadowSize: 1024, shadowRadius: 1, decorShadows: false, envMap: false, cinematic: false },
   high: {
     pixelRatio: () => Math.min(devicePixelRatio, 2),
     shadowSize: 2048,
     shadowRadius: 3.5,
     decorShadows: true,
     envMap: true,
+    cinematic: true,
   },
 };
 
@@ -105,6 +109,11 @@ export class Graphics {
   private probeSum = 0;
   private envSource: THREE.DataTexture | null = null;
   private envTarget: THREE.WebGLRenderTarget | null = null;
+  private post: PostFx | null = null;
+  /** Settings > Cinematic effects: the post pipeline runs on High while this is on. */
+  cinematic = true;
+  /** Speed blur 0..1 for the next frame. */
+  blur = 0;
   private readonly lostOverlay: HTMLElement;
 
   constructor(
@@ -259,6 +268,21 @@ export class Graphics {
     }
     this.applyEnvironment();
     this.applyDecor(this.scene);
+    if (this.post && !p.cinematic) this.dropPost();
+    else if (this.post && r) {
+      const size = r.getSize(new THREE.Vector2());
+      this.post.setSize(size.x, size.y);
+    }
+  }
+
+  private dropPost(): void {
+    this.post?.dispose();
+    this.post = null;
+  }
+
+  /** True while frames go through the post pipeline. */
+  get postActive(): boolean {
+    return this.cinematic && PRESETS[this.quality].cinematic && this.renderer !== null;
   }
 
   /** Trees etc. (userData.decor) only cast shadows on High, and ground/car materials drop their extra maps on Low. Call after adding a level. */
@@ -275,10 +299,28 @@ export class Graphics {
 
   setSize(w: number, h: number): void {
     this.renderer?.setSize(w, h, false);
+    this.post?.setSize(w, h);
   }
 
-  render(camera: THREE.Camera): void {
-    if (this.renderer && !this.lost) this.renderer.render(this.scene, camera);
+  render(camera: THREE.Camera, dt = 1 / 60): void {
+    const r = this.renderer;
+    if (!r || this.lost) return;
+    if (!this.postActive) {
+      if (this.post) this.dropPost();
+      r.render(this.scene, camera);
+      return;
+    }
+    try {
+      this.post ??= new PostFx(r, this.scene, camera);
+      this.post.blur = this.blur;
+      this.post.render(dt);
+    } catch (err) {
+      // A GPU that cannot run the pipeline keeps the plain picture instead of a dead canvas.
+      console.warn('Post-processing failed, using the plain renderer', err);
+      this.cinematic = false;
+      this.dropPost();
+      r.render(this.scene, camera);
+    }
   }
 
   /**
