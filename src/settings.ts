@@ -26,6 +26,8 @@ export interface Settings {
   /** Switch to the corner (rear) view while reversing. */
   autoRear: boolean;
   mirror: boolean;
+  /** Ambient occlusion, speed blur and colour grade (High quality), tyre dust and headlight beams. */
+  effects: boolean;
   wheel: 'left' | 'right';
   /** Fail a level when its time runs out. Off: the timer counts up and stars still follow the finish time. */
   timeLimit: boolean;
@@ -45,6 +47,7 @@ export function loadSettings(): Settings {
     camera: 'chase',
     autoRear: false,
     mirror: true,
+    effects: true,
     wheel: 'left',
     timeLimit: true,
     textSize: 'normal',
@@ -63,6 +66,7 @@ export function loadSettings(): Settings {
       camera: parseCamMode(s.camera, fresh.camera),
       autoRear: typeof s.autoRear === 'boolean' ? s.autoRear : fresh.autoRear,
       mirror: typeof s.mirror === 'boolean' ? s.mirror : fresh.mirror,
+      effects: typeof s.effects === 'boolean' ? s.effects : fresh.effects,
       wheel: s.wheel === 'right' || s.wheel === 'left' ? s.wheel : fresh.wheel,
       timeLimit: typeof s.timeLimit === 'boolean' ? s.timeLimit : fresh.timeLimit,
       textSize: parseTextSize(s.textSize, fresh.textSize),
@@ -94,6 +98,7 @@ export class SettingsPanel {
     { key: 'camera', values: [...CAM_MODES] },
     { key: 'autoRear', values: [true, false] },
     { key: 'mirror', values: [true, false] },
+    { key: 'effects', values: [true, false] },
     { key: 'wheel', values: ['left', 'right'] },
     { key: 'timeLimit', values: [true, false] },
     { key: 'textSize', values: [...TEXT_SIZES] },

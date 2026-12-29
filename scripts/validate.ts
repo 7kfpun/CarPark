@@ -11,6 +11,7 @@ import {
   parseHealth,
   saveHealth,
 } from '../src/health';
+import { dustRate, headlightLevel, motionBlurAmount } from '../src/fxMath';
 import { mayPersist, resolveAdmin, showSkipButtons, skipTarget, unlockAll } from '../src/admin';
 import {
   corners,
@@ -3113,6 +3114,28 @@ check(crashDamage(1000) === HEALTH_MAX_HP, 'damage is capped at full HP');
   marker.dispose();
   check(scene.children.length === 0, 'the marker leaves the scene');
   check(freed === new Set([...geos, ...mats]).size && freed > 0, 'the marker disposes every geometry and material');
+}
+
+// Visual effects rules (src/fxMath.ts).
+{
+  check(motionBlurAmount(0, 3.5, false) === 0, 'no motion blur at rest');
+  check(motionBlurAmount(1, 3.5, false) === 0, 'no motion blur at crawling speed');
+  check(Math.abs(motionBlurAmount(3.5, 3.5, false) - 1) < 1e-9, 'full motion blur at top speed');
+  check(motionBlurAmount(-3.5, 3.5, false) === motionBlurAmount(3.5, 3.5, false), 'reversing blurs like driving');
+  check(motionBlurAmount(3.5, 3.5, true) === 0, 'reduced motion turns the blur off');
+  check(motionBlurAmount(3, 0, false) === 0, 'a vehicle with no top speed does not blur');
+  check(headlightLevel(1, false) === 0, 'no beams in daylight');
+  check(headlightLevel(0.12, false) === 1, 'full beams underground');
+  check(headlightLevel(0.45, false) === 1, 'full beams under a deck');
+  check(headlightLevel(1, true) === 1, 'full beams at dusk');
+  const still = { v: 0, accel: 0, steer: 0, braking: false, handbrake: false, maxSpeed: 3.5 };
+  check(dustRate(still) === 0, 'no dust when parked');
+  check(dustRate({ ...still, v: 3.5 }) > 0, 'a moving car leaves a little dust');
+  check(
+    dustRate({ ...still, v: 3, handbrake: true }) > dustRate({ ...still, v: 3 }),
+    'the handbrake kicks up more dust',
+  );
+  check(dustRate({ ...still, v: 3, braking: true, handbrake: true, steer: 1, accel: 5 }) <= 40, 'dust rate is capped');
 }
 
 console.log(failures ? `\n${failures} failure(s)` : '\nAll checks passed');
